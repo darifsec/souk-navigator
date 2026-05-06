@@ -8,56 +8,63 @@ use App\Models\ShopPhoto;
 use App\Models\Vendor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 class ShopController extends Controller
 {
-    /**
-     * List all active shops (public).
-     */
     public function index(Request $request)
     {
-        $query = Shop::with(['category', 'vendor.user', 'coverPhoto'])
-            ->active();
+        try {
+            $query = Shop::with(['category', 'vendor.user', 'coverPhoto'])->active();
 
-        // Search by name
-        if ($request->filled('search')) {
-            $query->where('name', 'like', '%' . $request->search . '%');
+            if ($request->filled('search')) {
+                $query->where('name', 'like', '%' . $request->search . '%');
+            }
+            if ($request->filled('category')) {
+                $query->where('category_id', $request->category);
+            }
+
+            $shops      = $query->latest()->paginate(9);
+            $categories = Category::all();
+
+            return view('shops.index', compact('shops', 'categories'));
+
+        } catch (\Exception $e) {
+            Log::error('Erreur chargement boutiques : ' . $e->getMessage());
+            return back()->with('error', 'Impossible de charger les boutiques. Veuillez réessayer.');
         }
-
-        // Filter by category
-        if ($request->filled('category')) {
-            $query->where('category_id', $request->category);
-        }
-
-        $shops      = $query->latest()->paginate(9);
-        $categories = Category::all();
-
-        return view('shops.index', compact('shops', 'categories'));
     }
 
-    /**
-     * Show a single shop (public).
-     */
     public function show(Shop $shop)
     {
-        $shop->load(['category', 'vendor.user', 'photos', 'reviews.user']);
-        return view('shops.show', compact('shop'));
+        try {
+            $shop->load(['category', 'vendor.user', 'photos', 'reviews.user']);
+            return view('shops.show', compact('shop'));
+
+        } catch (\Exception $e) {
+            Log::error('Erreur affichage boutique ID ' . $shop->id . ' : ' . $e->getMessage());
+            return redirect()->route('shops.index')
+                ->with('error', 'Boutique introuvable ou une erreur est survenue.');
+        }
     }
 
-    /**
-     * Show form to create a new shop (vendor only).
-     */
     public function create()
     {
-        $this->authorizeVendorOrAdmin();
-        $categories = Category::all();
-        return view('shops.create', compact('categories'));
+        try {
+            $this->authorizeVendorOrAdmin();
+            $categories = Category::all();
+            return view('shops.create', compact('categories'));
+
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            Log::error('Erreur formulaire création : ' . $e->getMessage());
+            return redirect()->route('shops.index')
+                ->with('error', 'Impossible d\'ouvrir le formulaire. Veuillez réessayer.');
+        }
     }
 
-    /**
-     * Store a new shop in the database.
-     */
     public function store(Request $request)
     {
         $this->authorizeVendorOrAdmin();
@@ -72,53 +79,61 @@ class ShopController extends Controller
             'photos.*'     => 'image|mimes:jpg,jpeg,png,webp|max:2048',
         ]);
 
-        // Get or create vendor profile for the logged-in user
-        $vendor = Vendor::firstOrCreate(
-            ['user_id' => Auth::id()],
-            ['phone' => $validated['phone'] ?? null]
-        );
+        try {
+            $vendor = Vendor::firstOrCreate(
+                ['user_id' => Auth::id()],
+                ['phone'   => $validated['phone'] ?? null]
+            );
 
-        $shop = Shop::create([
-            'vendor_id'    => $vendor->id,
-            'category_id'  => $validated['category_id'],
-            'name'         => $validated['name'],
-            'description'  => $validated['description'] ?? null,
-            'phone'        => $validated['phone'] ?? null,
-            'stall_number' => $validated['stall_number'] ?? null,
-            'status'       => 'active',
-        ]);
+            $shop = Shop::create([
+                'vendor_id'    => $vendor->id,
+                'category_id'  => $validated['category_id'],
+                'name'         => $validated['name'],
+                'description'  => $validated['description'] ?? null,
+                'phone'        => $validated['phone'] ?? null,
+                'stall_number' => $validated['stall_number'] ?? null,
+                'status'       => 'active',
+            ]);
 
-        // Handle photo uploads
-        if ($request->hasFile('photos')) {
-            $first = true;
-            foreach ($request->file('photos') as $file) {
-                $path = $file->store('photos', 'public');
-                ShopPhoto::create([
-                    'shop_id'  => $shop->id,
-                    'path'     => $path,
-                    'is_cover' => $first,
-                ]);
-                $first = false;
+            if ($request->hasFile('photos')) {
+                $first = true;
+                foreach ($request->file('photos') as $file) {
+                    $path = $file->store('photos', 'public');
+                    ShopPhoto::create([
+                        'shop_id'  => $shop->id,
+                        'path'     => $path,
+                        'is_cover' => $first,
+                    ]);
+                    $first = false;
+                }
             }
-        }
 
-        return redirect()->route('shops.show', $shop)
-            ->with('success', 'Boutique créée avec succès !');
+            return redirect()->route('shops.show', $shop)
+                ->with('success', 'Boutique créée avec succès !');
+
+        } catch (\Exception $e) {
+            Log::error('Erreur création boutique : ' . $e->getMessage());
+            return back()->withInput()
+                ->with('error', 'Une erreur est survenue lors de la création. Veuillez réessayer.');
+        }
     }
 
-    /**
-     * Show form to edit a shop.
-     */
     public function edit(Shop $shop)
     {
-        $this->authorizeOwnerOrAdmin($shop);
-        $categories = Category::all();
-        return view('shops.edit', compact('shop', 'categories'));
+        try {
+            $this->authorizeOwnerOrAdmin($shop);
+            $categories = Category::all();
+            return view('shops.edit', compact('shop', 'categories'));
+
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            Log::error('Erreur formulaire édition : ' . $e->getMessage());
+            return redirect()->route('shops.index')
+                ->with('error', 'Impossible d\'ouvrir le formulaire de modification.');
+        }
     }
 
-    /**
-     * Update shop in the database.
-     */
     public function update(Request $request, Shop $shop)
     {
         $this->authorizeOwnerOrAdmin($shop);
@@ -134,63 +149,76 @@ class ShopController extends Controller
             'photos.*'     => 'image|mimes:jpg,jpeg,png,webp|max:2048',
         ]);
 
-        $shop->update($validated);
+        try {
+            $shop->update($validated);
 
-        // Handle new photo uploads
-        if ($request->hasFile('photos')) {
-            $hascover = $shop->coverPhoto()->exists();
-            foreach ($request->file('photos') as $file) {
-                $path = $file->store('photos', 'public');
-                ShopPhoto::create([
-                    'shop_id'  => $shop->id,
-                    'path'     => $path,
-                    'is_cover' => ! $hascover,
-                ]);
-                $hascover = true;
+            if ($request->hasFile('photos')) {
+                $hascover = $shop->coverPhoto()->exists();
+                foreach ($request->file('photos') as $file) {
+                    $path = $file->store('photos', 'public');
+                    ShopPhoto::create([
+                        'shop_id'  => $shop->id,
+                        'path'     => $path,
+                        'is_cover' => !$hascover,
+                    ]);
+                    $hascover = true;
+                }
             }
-        }
 
-        return redirect()->route('shops.show', $shop)
-            ->with('success', 'Boutique mise à jour avec succès !');
+            return redirect()->route('shops.show', $shop)
+                ->with('success', 'Boutique mise à jour avec succès !');
+
+        } catch (\Exception $e) {
+            Log::error('Erreur mise à jour boutique ID ' . $shop->id . ' : ' . $e->getMessage());
+            return back()->withInput()
+                ->with('error', 'Une erreur est survenue lors de la mise à jour.');
+        }
     }
 
-    /**
-     * Delete a shop.
-     */
     public function destroy(Shop $shop)
     {
-        $this->authorizeOwnerOrAdmin($shop);
+        try {
+            $this->authorizeOwnerOrAdmin($shop);
 
-        // Delete photos from storage
-        foreach ($shop->photos as $photo) {
-            Storage::disk('public')->delete($photo->path);
+            foreach ($shop->photos as $photo) {
+                Storage::disk('public')->delete($photo->path);
+            }
+
+            $shop->delete();
+
+            return redirect()->route('shops.index')
+                ->with('success', 'Boutique supprimée avec succès !');
+
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            Log::error('Erreur suppression boutique ID ' . $shop->id . ' : ' . $e->getMessage());
+            return redirect()->route('shops.index')
+                ->with('error', 'Une erreur est survenue lors de la suppression.');
         }
-
-        $shop->delete();
-
-        return redirect()->route('shops.index')
-            ->with('success', 'Boutique supprimée avec succès !');
     }
 
-    /**
-     * Delete a single photo from a shop.
-     */
     public function destroyPhoto(ShopPhoto $photo)
     {
-        $this->authorizeOwnerOrAdmin($photo->shop);
-        Storage::disk('public')->delete($photo->path);
-        $photo->delete();
+        try {
+            $this->authorizeOwnerOrAdmin($photo->shop);
+            Storage::disk('public')->delete($photo->path);
+            $photo->delete();
+            return back()->with('success', 'Photo supprimée.');
 
-        return back()->with('success', 'Photo supprimée.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            Log::error('Erreur suppression photo ID ' . $photo->id . ' : ' . $e->getMessage());
+            return back()->with('error', 'Impossible de supprimer la photo.');
+        }
     }
-
-    // ── Private helpers ────────────────────────────────────────────────────────
 
     private function authorizeVendorOrAdmin(): void
     {
         $user = Auth::user();
-        if (! $user->isVendor() && ! $user->isAdmin()) {
-            abort(403, 'Accès refusé.');
+        if (!$user->isVendor() && !$user->isAdmin()) {
+            abort(403, 'Accès refusé. Vous devez être vendeur ou administrateur.');
         }
     }
 
@@ -200,8 +228,8 @@ class ShopController extends Controller
         if ($user->isAdmin()) return;
 
         $vendor = $user->vendor;
-        if (! $vendor || $shop->vendor_id !== $vendor->id) {
-            abort(403, 'Accès refusé.');
+        if (!$vendor || $shop->vendor_id !== $vendor->id) {
+            abort(403, 'Accès refusé. Vous n\'êtes pas le propriétaire de cette boutique.');
         }
     }
 }

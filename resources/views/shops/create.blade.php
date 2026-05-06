@@ -109,3 +109,47 @@
     </div>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+// Client-side JS validation (optional layer on top of server validation)
+document.querySelector('form').addEventListener('submit', function(e) {
+    let valid = true;
+    const errors = [];
+
+    const name = document.querySelector('[name="name"]').value.trim();
+    const category = document.querySelector('[name="category_id"]').value;
+
+    if (name.length < 3) {
+        errors.push('Le nom doit contenir au moins 3 caractères.');
+        valid = false;
+    }
+    if (!category) {
+        errors.push('Veuillez sélectionner une catégorie.');
+        valid = false;
+    }
+
+    const photos = document.querySelector('[name="photos[]"]').files;
+    for (let i = 0; i < photos.length; i++) {
+        if (photos[i].size > 2 * 1024 * 1024) {
+            errors.push(`La photo "${photos[i].name}" dépasse 2MB.`);
+            valid = false;
+        }
+    }
+
+    if (!valid) {
+        e.preventDefault();
+        let alertDiv = document.getElementById('js-errors');
+        if (!alertDiv) {
+            alertDiv = document.createElement('div');
+            alertDiv.id = 'js-errors';
+            alertDiv.className = 'alert alert-warning mt-3';
+            document.querySelector('form').prepend(alertDiv);
+        }
+        alertDiv.innerHTML = '<ul class="mb-0">' +
+            errors.map(e => `<li>${e}</li>`).join('') + '</ul>';
+        window.scrollTo(0, 0);
+    }
+});
+</script>
+@endpush

@@ -15,7 +15,14 @@
             <x-text-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required autocomplete="username" />
             <x-input-error :messages="$errors->get('email')" class="mt-2" />
         </div>
+<div>
+    <label for="role">Role</label>
 
+    <select name="role" required>
+        <option value="visitor">Visitor</option>
+        <option value="vendor">Vendor</option>
+    </select>
+</div>
         <!-- Password -->
         <div class="mt-4">
             <x-input-label for="password" :value="__('Password')" />
